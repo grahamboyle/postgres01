@@ -42,7 +42,8 @@ or rebooting, **boylerod** takes over as leader.
 
 Blackout windows suppress alerts during scheduled reboots (confirmed from
 each host's crontab). BOYLERTRON has no agent: the fleet monitors it
-read-only via ping + TCP 445.
+read-only via ping, TCP 445 (SMB), TCP 25566/25567 (Minecraft) and
+UDP 34197 (Factorio).
 
 ## Deploy
 

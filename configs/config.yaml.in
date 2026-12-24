@@ -6,10 +6,11 @@
 # it and re-run bootstrap (or edit it directly) to change it.
 #
 # Fleet semantics (daemon: github.com/grahamboyle/healthmob):
-#   - The hosts list is identical on every node. Remote checks (ping, port)
-#     target the entry IP from every node; local checks (cpu, memory, space,
-#     ai_docker) only run for the entry that is the local node (matched by IP
-#     or name == mob.node_id), so results are never misattributed.
+#   - The hosts list is identical on every node. Remote checks (ping, port,
+#     udp) target the entry IP from every node; local checks (cpu, memory,
+#     space, ai_docker) only run for the entry that is the local node
+#     (matched by IP or name == mob.node_id), so results are never
+#     misattributed.
 #   - Only the leader emails (alphabetical election by node_id), with startup
 #     grace, blackout suppression and a 6h re-alert throttle.
 
@@ -51,6 +52,15 @@ hosts:
       - type: "ping"
       - type: "port"
         port: 445
+      # game servers on this host: Minecraft Java/Forge (TCP) and Factorio
+      # (UDP - 0x30 server-info probe; any reply counts as up)
+      - type: "port"
+        port: 25566
+      - type: "port"
+        port: 25567
+      - type: "udp"
+        port: 34197
+        payload_hex: "30"
 
   - ip: "192.168.0.160"
     name: "postgres01"
