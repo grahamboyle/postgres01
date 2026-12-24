@@ -1,0 +1,26 @@
+[Unit]
+Description=Healthmob fleet monitoring daemon
+Documentation=https://github.com/grahamboyle/healthmob
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=healthmob
+Group=healthmob
+WorkingDirectory=/opt/healthmob/src
+ExecStart=/opt/healthmob/venv/bin/python /opt/healthmob/src/runner.py
+Restart=always
+RestartSec=10
+
+# NOTE: NoNewPrivileges is intentionally NOT set: on some nodes (e.g.
+# postgres01, where net.ipv4.ping_group_range is empty) /usr/bin/ping relies
+# on file capabilities, which NoNewPrivileges would strip - ping checks would
+# then fail for the service user.
+
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+CONFIG_FILE="${REPO_DIR}/config.env"
+
+if [[ ! -f "${CONFIG_FILE}" ]]; then
+  echo "ERROR: ${CONFIG_FILE} not found. Copy config.env.example to config.env first."
+  exit 1
+fi
+
+# shellcheck source=/dev/null
+source "${CONFIG_FILE}"
+export REPO_DIR CONFIG_FILE
+
+if [[ "${EUID}" -ne 0 ]]; then
+  echo "ERROR: Run with sudo: sudo ./bootstrap.sh"
+  exit 1
+fi
+
+run_step() {
+  local script="${REPO_DIR}/scripts/$1"
+  echo "=== Running $1 ==="
+  bash "${script}"
+  echo "=== Finished $1 ==="
+}
+
+run_step "01-user.sh"
+run_step "02-code.sh"
+run_step "03-venv.sh"
+run_step "04-config.sh"
+run_step "05-service.sh"
+
+echo "postgres01 healthmob bootstrap complete. Verify with: sudo ./audit.sh"

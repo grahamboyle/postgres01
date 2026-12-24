@@ -1,0 +1,204 @@
+# healthmob fleet config for postgres01 (node_id: postgres01, 192.168.0.160).
+#
+# Rendered by scripts/04-config.sh to /etc/healthmob/config.yaml (0640
+# root:healthmob) with __SMTP_PASSWORD__ replaced by HEALTHMOB_SMTP_PASSWORD
+# from config.env. The rendered file is NEVER overwritten by re-runs - delete
+# it and re-run bootstrap (or edit it directly) to change it.
+#
+# Fleet semantics (daemon: github.com/grahamboyle/healthmob):
+#   - The hosts list is identical on every node. Remote checks (ping, port)
+#     target the entry IP from every node; local checks (cpu, memory, space,
+#     ai_docker) only run for the entry that is the local node (matched by IP
+#     or name == mob.node_id), so results are never misattributed.
+#   - Only the leader emails (alphabetical election by node_id), with startup
+#     grace, blackout suppression and a 6h re-alert throttle.
+
+mob:
+  id: "boylertron-mob"
+  node_id: "postgres01"
+  port: 8899
+  interval: 30
+  # node_id -> IP for all 7 Linux nodes (self included; the election skips
+  # self). Drives leader election and the leader's /status polling.
+  peers:
+    aleximousprime: "192.168.0.203"
+    boylerod: "192.168.0.205"
+    boylinock: "192.168.0.204"
+    boylewave: "192.168.0.201"
+    grahamicron: "192.168.0.202"
+    grahamvatron: "192.168.0.200"
+    postgres01: "192.168.0.160"
+
+alerting:
+  smtp_server: "smtp.resend.com"
+  smtp_port: 587
+  smtp_user: "resend"
+  smtp_password: "__SMTP_PASSWORD__"
+  alert_email: "graham.boyle@gmail.com"
+  from_email: "healthmob@boylertron.com"
+  realert_interval_hours: 6
+
+hosts:
+  - ip: "192.168.0.151"
+    name: "BOYLERTRON"
+    description: "Windows host (postgres01 VM host) - monitored, no agent"
+    location: "home"
+    blackouts:
+      - days: ["friday"]
+        start: "08:00"
+        end: "08:30"
+    checks:
+      - type: "ping"
+      - type: "port"
+        port: 445
+
+  - ip: "192.168.0.160"
+    name: "postgres01"
+    description: "PostgreSQL 18 VM (Ubuntu 24.04)"
+    location: "home"
+    blackouts:
+      - days: ["friday"]
+        start: "08:00"
+        end: "08:30"
+    checks:
+      - type: "ping"
+      - type: "port"
+        port: 8899
+      - type: "port"
+        port: 5433
+      - type: "cpu"
+        threshold_pct: 90
+      - type: "memory"
+        threshold_pct: 90
+      - type: "space"
+        path: "/"
+        threshold_pct: 90
+
+  - ip: "192.168.0.200"
+    name: "GRAHAMVATRON"
+    description: "Raspberry Pi (armv7l), Raspbian 13"
+    location: "home"
+    blackouts:
+      - days: ["monday"]
+        start: "05:00"
+        end: "05:30"
+    checks:
+      - type: "ping"
+      - type: "port"
+        port: 8899
+      - type: "cpu"
+        threshold_pct: 90
+      - type: "memory"
+        threshold_pct: 90
+      - type: "space"
+        path: "/"
+        threshold_pct: 90
+
+  - ip: "192.168.0.201"
+    name: "BOYLEWAVE"
+    description: "Raspberry Pi (armv6l), Raspbian 13 (Pi-hole)"
+    location: "home"
+    blackouts:
+      - days: ["tuesday"]
+        start: "05:00"
+        end: "05:30"
+    checks:
+      - type: "ping"
+      - type: "port"
+        port: 8899
+      - type: "cpu"
+        threshold_pct: 90
+      - type: "memory"
+        threshold_pct: 90
+      - type: "space"
+        path: "/"
+        threshold_pct: 90
+
+  - ip: "192.168.0.202"
+    name: "GRAHAMICRON"
+    description: "Desktop (aarch64), Debian 13"
+    location: "home"
+    blackouts:
+      - days: ["wednesday"]
+        start: "05:00"
+        end: "05:30"
+    checks:
+      - type: "ping"
+      - type: "port"
+        port: 8899
+      - type: "cpu"
+        threshold_pct: 90
+      - type: "memory"
+        threshold_pct: 90
+      - type: "space"
+        path: "/"
+        threshold_pct: 90
+
+  - ip: "192.168.0.203"
+    name: "ALEXIMOUSPRIME"
+    description: "Desktop (aarch64), Debian 13"
+    location: "home"
+    blackouts:
+      - days: ["tuesday"]
+        start: "05:30"
+        end: "06:00"
+    checks:
+      - type: "ping"
+      - type: "port"
+        port: 8899
+      - type: "cpu"
+        threshold_pct: 90
+      - type: "memory"
+        threshold_pct: 90
+      - type: "space"
+        path: "/"
+        threshold_pct: 90
+
+  - ip: "192.168.0.204"
+    name: "BOYLINOCK"
+    description: "Desktop (aarch64), Debian 13"
+    location: "home"
+    blackouts:
+      - days: ["monday"]
+        start: "05:30"
+        end: "06:00"
+    checks:
+      - type: "ping"
+      - type: "port"
+        port: 8899
+      - type: "cpu"
+        threshold_pct: 90
+      - type: "memory"
+        threshold_pct: 90
+      - type: "space"
+        path: "/"
+        threshold_pct: 90
+
+  - ip: "192.168.0.205"
+    name: "boylerod"
+    description: "AI inference node (Radiance) - deployed via the boylerod repo"
+    location: "home"
+    blackouts:
+      - days: ["monday"]
+        start: "04:00"
+        end: "04:30"
+    checks:
+      - type: "ping"
+      - type: "port"
+        port: 8899
+      - type: "cpu"
+        threshold_pct: 90
+      - type: "memory"
+        threshold_pct: 90
+      - type: "space"
+        path: "/"
+        threshold_pct: 90
+      - type: "ai_docker"
+        container: "radiance"
+        port: 8300
+        threshold_pct: 95
+        log_lines: 100
+        dmesg_tail: 20
+        deep: false
+        fail_on_dmesg: false
+        fail_on_log_errors: false
