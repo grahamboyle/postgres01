@@ -7,8 +7,9 @@
 #
 # Fleet semantics (daemon: github.com/grahamboyle/healthmob):
 #   - The hosts list is identical on every node. Remote checks (ping, port,
-#     udp) target the entry IP from every node; local checks (cpu, memory,
-#     space, ai_docker) only run for the entry that is the local node
+#     udp, ddns) target the entry IP from every node; local checks (cpu,
+#     memory, space, ai_docker, process) only run for the entry that is the
+#     local node
 #     (matched by IP or name == mob.node_id), so results are never
 #     misattributed.
 #   - Only the leader emails (alphabetical election by node_id), with startup
@@ -52,15 +53,19 @@ hosts:
       - type: "ping"
       - type: "port"
         port: 445
+        name: "SMB share"
       # game servers on this host: Minecraft Java/Forge (TCP) and Factorio
       # (UDP - 0x30 server-info probe; any reply counts as up)
       - type: "port"
         port: 25566
+        name: "Minecraft 1.20.1"
       - type: "port"
         port: 25567
+        name: "Minecraft (second instance)"
       - type: "udp"
         port: 34197
         payload_hex: "30"
+        name: "Factorio server"
 
   - ip: "192.168.0.160"
     name: "postgres01"
@@ -74,8 +79,10 @@ hosts:
       - type: "ping"
       - type: "port"
         port: 8899
+        name: "healthmob status"
       - type: "port"
         port: 5433
+        name: "PostgreSQL"
       - type: "cpu"
         threshold_pct: 90
       - type: "memory"
@@ -96,6 +103,7 @@ hosts:
       - type: "ping"
       - type: "port"
         port: 8899
+        name: "healthmob status"
       - type: "cpu"
         threshold_pct: 90
       - type: "memory"
@@ -103,6 +111,11 @@ hosts:
       - type: "space"
         path: "/"
         threshold_pct: 90
+      # tailscale has no probeable port (UDP 41641 only answers valid
+      # WireGuard handshakes), so it is watched as a local process
+      - type: "process"
+        process: "tailscaled"
+        name: "tailscale VPN"
 
   - ip: "192.168.0.201"
     name: "BOYLEWAVE"
@@ -116,6 +129,7 @@ hosts:
       - type: "ping"
       - type: "port"
         port: 8899
+        name: "healthmob status"
       - type: "cpu"
         threshold_pct: 90
       - type: "memory"
@@ -123,6 +137,30 @@ hosts:
       - type: "space"
         path: "/"
         threshold_pct: 90
+      # Pi-hole: DNS over TCP, a real DNS query over UDP (any reply from
+      # pihole-FTL counts), the web admin, and the FTL daemon process
+      # (local check - runs on BOYLEWAVE only)
+      - type: "port"
+        port: 53
+        name: "Pi-hole DNS (TCP)"
+      - type: "udp"
+        port: 53
+        # DNS A-query for boylertron.com; any answer counts as up
+        payload_hex: "123401000000000000010a626f796c657274726f6e03636f6d0000010001"
+        name: "Pi-hole DNS (query)"
+      - type: "port"
+        port: 80
+        name: "Pi-hole web admin"
+      - type: "process"
+        process: "pihole-FTL"
+        name: "Pi-hole FTL daemon"
+      # DDNS: the cron script on this host (every 5 min) points these
+      # Cloudflare records at the current public IP; every node verifies
+      - type: "ddns"
+        hostnames:
+          - "minecraft.boylertron.com"
+          - "factorio.boylertron.com"
+        name: "Cloudflare DDNS records"
 
   - ip: "192.168.0.202"
     name: "GRAHAMICRON"
@@ -136,6 +174,7 @@ hosts:
       - type: "ping"
       - type: "port"
         port: 8899
+        name: "healthmob status"
       - type: "cpu"
         threshold_pct: 90
       - type: "memory"
@@ -156,6 +195,7 @@ hosts:
       - type: "ping"
       - type: "port"
         port: 8899
+        name: "healthmob status"
       - type: "cpu"
         threshold_pct: 90
       - type: "memory"
@@ -176,6 +216,7 @@ hosts:
       - type: "ping"
       - type: "port"
         port: 8899
+        name: "healthmob status"
       - type: "cpu"
         threshold_pct: 90
       - type: "memory"
@@ -196,6 +237,7 @@ hosts:
       - type: "ping"
       - type: "port"
         port: 8899
+        name: "healthmob status"
       - type: "cpu"
         threshold_pct: 90
       - type: "memory"
@@ -212,3 +254,8 @@ hosts:
         deep: false
         fail_on_dmesg: false
         fail_on_log_errors: false
+      # tailscale has no probeable port (UDP 41641 only answers valid
+      # WireGuard handshakes), so it is watched as a local process
+      - type: "process"
+        process: "tailscaled"
+        name: "tailscale VPN"
