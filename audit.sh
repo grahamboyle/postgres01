@@ -210,7 +210,9 @@ else
   bad_lines="$(PGSQL "SELECT count(*) FROM pg_hba_file_rules WHERE error IS NOT NULL")"
   [[ "${bad_lines}" == "0" ]] && pass "pg_hba.conf parses cleanly (0 bad lines)" \
     || fail "pg_hba.conf has ${bad_lines} unparseable line(s) - reload was rejected"
-  hba_rules="$(PGSQL "SELECT count(*) FROM pg_hba_file_rules WHERE user_name = 'ai-pg-monitor' AND error IS NULL")"
+  # user_name is a text[] in pg_hba_file_rules (a rule can list several
+  # users), so use array overlap, not equality.
+  hba_rules="$(PGSQL "SELECT count(*) FROM pg_hba_file_rules WHERE 'ai-pg-monitor' = ANY(user_name) AND error IS NULL")"
   want_hosts="${PG_MONITOR_HOSTS:-192.168.0.205/32 100.105.155.46/32}"
   read -r -a want_arr <<< "${want_hosts}"
   if [[ "${hba_rules}" -ge "${#want_arr[@]}" ]]; then
