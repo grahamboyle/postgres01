@@ -18,9 +18,10 @@ leader emails alerts (with blackout + throttle suppression).
 | `/etc/healthmob/config.yaml` | fleet config, 0640 root:healthmob - **never overwritten** by re-runs |
 | `/opt/healthmob/src/config.yaml` | symlink to the system config (runner loads config from its own dir) |
 | `healthmob.service` | systemd unit, `Restart=always`, waits for `network-online.target` |
+| DB role `ai-pg-monitor` | read-only PostgreSQL monitoring role + `pg_hba.conf` rules (step `06-pg-monitor`) |
 
 Bootstrap steps (idempotent): `01-user` -> `02-code` -> `03-venv` ->
-`04-config` -> `05-service`.
+`04-config` -> `05-service` -> `06-pg-monitor`.
 
 ## Fleet
 
@@ -80,6 +81,46 @@ git pull && sudo ./bootstrap.sh        # code + venv + unit refreshed; config ke
 To rotate the SMTP key or change config: edit `config.env`, then
 `sudo rm /etc/healthmob/config.yaml && sudo ./bootstrap.sh` (or edit
 `/etc/healthmob/config.yaml` directly - bootstrap never touches it).
+
+## PostgreSQL read-only monitoring role
+
+Step `06-pg-monitor.sh` creates the DB role **`ai-pg-monitor`** - a
+strictly read-only account for off-box monitoring/analysis (currently
+used by boylerod, the AI inference node):
+
+- Members of the predefined roles `pg_read_all_data` + `pg_monitor`:
+  SELECT on every table/view/sequence and every `pg_stat_*` view, in
+  **every database, present and future** - no per-database maintenance.
+- `default_transaction_read_only = on` is set on the role, so it cannot
+  write even if write grants are added later. `NOSUPERUSER`,
+  `NOREPLICATION`, `NOBYPASSRLS`, `CONNECTION LIMIT 10`.
+- Explicit per-database grants (CONNECT, schema USAGE, SELECT on current
+  objects, default privileges for future objects) are applied as belt and
+  braces on top of the predefined roles.
+- `pg_hba.conf` is edited per-line idempotently: rules are only appended
+  for hosts in `PG_MONITOR_HOSTS` that are not already present, broken
+  4-field rules are removed, and after the reload the script verifies via
+  `pg_hba_file_rules` that every line parsed (`pg_reload_conf()` returning
+  `t` alone does NOT prove the config was accepted).
+
+Password handling: set `PG_MONITOR_PASSWORD` in `config.env`, or leave it
+empty and a random password is generated on first creation and written to
+`/root/pg-monitor-password` (0600) - copy it into `~/.pgpass` on the
+monitoring host(s) from there. Re-runs never change an existing password;
+rotate deliberately with `ALTER ROLE "ai-pg-monitor" PASSWORD '...';`.
+
+Verify with `sudo ./audit.sh` (section 8): role attributes, memberships,
+read-only setting, and pg_hba rules/parse status are all checked.
+
+Connection (from an allowed host):
+
+```sh
+psql "host=192.168.0.160 port=5433 dbname=postgres user=ai-pg-monitor"
+```
+
+Note: `pg_read_all_data` does NOT bypass row-level security. If RLS is
+ever enabled and the monitor must see all rows:
+`ALTER ROLE "ai-pg-monitor" BYPASSRLS;`
 
 ## Troubleshooting
 

@@ -185,6 +185,42 @@ else
   skip "journalctl not available"
 fi
 
+# ------------------------------------------------- 8. pg monitor role
+section "8. PostgreSQL read-only monitor role (ai-pg-monitor)"
+PGSQL() { runuser -u postgres -- psql -XAt -d postgres -c "$1" 2>/dev/null; }
+if [[ "$(id -u)" -ne 0 ]]; then
+  skip "not root - cannot run checks as postgres (sudo ./audit.sh)"
+elif ! PGSQL "SELECT 1" >/dev/null; then
+  fail "cannot connect to PostgreSQL as postgres - is the 18/main cluster running?"
+else
+  if [[ "$(PGSQL "SELECT count(*) FROM pg_roles WHERE rolname = 'ai-pg-monitor'")" == "1" ]]; then
+    pass "role ai-pg-monitor exists"
+    login_ok="$(PGSQL "SELECT rolcanlogin AND NOT rolsuper AND NOT rolreplication FROM pg_roles WHERE rolname = 'ai-pg-monitor'")"
+    [[ "${login_ok}" == "t" ]] && pass "login role, no super/replication" \
+      || fail "role attributes wrong (expected login=t, super=f, repl=f)"
+    memberships="$(PGSQL "SELECT count(*) FROM pg_auth_members am JOIN pg_roles m ON m.oid = am.roleid JOIN pg_roles g ON g.oid = am.member WHERE g.rolname = 'ai-pg-monitor' AND m.rolname IN ('pg_read_all_data','pg_monitor')")"
+    [[ "${memberships}" == "2" ]] && pass "member of pg_read_all_data + pg_monitor" \
+      || fail "expected membership in pg_read_all_data + pg_monitor, found ${memberships}/2"
+    ro_ok="$(PGSQL "SELECT count(*) FROM pg_db_role_setting s JOIN pg_roles r ON r.oid = s.setrole WHERE r.rolname = 'ai-pg-monitor' AND array_to_string(s.setconfig, ',') LIKE '%default_transaction_read_only=on%'")"
+    [[ "${ro_ok}" == "1" ]] && pass "default_transaction_read_only = on" \
+      || fail "default_transaction_read_only not set on the role"
+  else
+    fail "role ai-pg-monitor missing - run sudo ./bootstrap.sh"
+  fi
+  bad_lines="$(PGSQL "SELECT count(*) FROM pg_hba_file_rules WHERE error IS NOT NULL")"
+  [[ "${bad_lines}" == "0" ]] && pass "pg_hba.conf parses cleanly (0 bad lines)" \
+    || fail "pg_hba.conf has ${bad_lines} unparseable line(s) - reload was rejected"
+  hba_rules="$(PGSQL "SELECT count(*) FROM pg_hba_file_rules WHERE user_name = 'ai-pg-monitor' AND error IS NULL")"
+  want_hosts="${PG_MONITOR_HOSTS:-192.168.0.205/32 100.105.155.46/32}"
+  read -r -a want_arr <<< "${want_hosts}"
+  if [[ "${hba_rules}" -ge "${#want_arr[@]}" ]]; then
+    pass "pg_hba has ${hba_rules} rule(s) for ai-pg-monitor (want >= ${#want_arr[@]})"
+  else
+    fail "pg_hba has only ${hba_rules} rule(s) for ai-pg-monitor (want >= ${#want_arr[@]}): ${want_hosts}"
+  fi
+  [[ -f /root/pg-monitor-password ]] && warn "/root/pg-monitor-password exists - generated password still on disk; ensure monitoring hosts have it in ~/.pgpass" || true
+fi
+
 printf '\n%s\n' "${B}== summary ==${N}"
 echo "  pass: ${PASS}  fail: ${FAIL}  warn: ${WARN}  skip: ${SKIP}"
 [[ "${FAIL}" -eq 0 ]] && exit 0 || exit 1
