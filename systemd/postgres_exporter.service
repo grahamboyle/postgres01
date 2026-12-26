@@ -1,0 +1,23 @@
+[Unit]
+Description=Prometheus postgres_exporter - PostgreSQL stats for boylerod's Prometheus
+Documentation=https://github.com/prometheus-community/postgres_exporter
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=postgres_exporter
+Group=postgres_exporter
+Type=simple
+EnvironmentFile=/etc/postgres_exporter.env
+ExecStart=/usr/local/bin/postgres_exporter --web.listen-address=0.0.0.0:9187
+Restart=always
+RestartSec=5
+
+# The exporter only needs the DSN env file and loopback TCP; nothing else.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=read-only
+
+[Install]
+WantedBy=multi-user.target

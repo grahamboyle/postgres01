@@ -19,15 +19,23 @@ leader emails alerts (with blackout + throttle suppression).
 | `/opt/healthmob/src/config.yaml` | symlink to the system config (runner loads config from its own dir) |
 | `healthmob.service` | systemd unit, `Restart=always`, waits for `network-online.target` |
 | DB role `ai-pg-monitor` | read-only PostgreSQL monitoring role + `pg_hba.conf` rules (step `06-pg-monitor`) |
+| user `node-exporter` | system user running the Prometheus node exporter |
+| `/usr/local/bin/node_exporter` | pinned v1.13.1 binary, sha256-verified (step `07-node-exporter`) |
+| `node_exporter.service` | systemd unit - host metrics on :9100 for boylerod's Prometheus |
+| DB role `postgres_exporter` | stats-only role (`pg_monitor`, NO `pg_read_all_data`) + localhost-only `pg_hba.conf` rules (step `08-pg-exporter`) |
+| `/usr/local/bin/postgres_exporter` | pinned v0.21.1 binary, sha256-verified (step `08-pg-exporter`) |
+| `/etc/postgres_exporter.env` | exporter DSN, 0640 root:postgres_exporter - written once, never overwritten |
+| `postgres_exporter.service` | systemd unit - PostgreSQL stats on :9187 for boylerod's Prometheus |
 
 Bootstrap steps (idempotent): `01-user` -> `02-code` -> `03-venv` ->
-`04-config` -> `05-service` -> `06-pg-monitor`.
+`04-config` -> `05-service` -> `06-pg-monitor` ->
+`07-node-exporter` -> `08-pg-exporter`.
 
 ## Fleet
 
 | Host | IP | Role | Reboot blackout |
 |---|---|---|---|
-| BOYLERTRON | 192.168.0.151 | Windows host (postgres01 VM host) - monitored read-only, no agent | Fri 08:00-08:30 |
+| BOYLERTRON | 192.168.0.151 | Windows host (postgres01 VM host) - monitored read-only (no healthmob daemon) | Fri 08:00-08:30 |
 | postgres01 | 192.168.0.160 | PostgreSQL 18 VM | Fri 08:00-08:30 |
 | GRAHAMVATRON | 192.168.0.200 | Raspberry Pi (armv7l) | Mon 05:00-05:30 |
 | BOYLEWAVE | 192.168.0.201 | Raspberry Pi (armv6l, Pi-hole) | Tue 05:00-05:30 |
@@ -42,9 +50,43 @@ Leader election is alphabetical by `node_id` (self included):
 or rebooting, **boylerod** takes over as leader.
 
 Blackout windows suppress alerts during scheduled reboots (confirmed from
-each host's crontab). BOYLERTRON has no agent: the fleet monitors it
-read-only via ping, TCP 445 (SMB), TCP 25566/25567 (Minecraft) and
-UDP 34197 (Factorio).
+each host's crontab). BOYLERTRON runs no healthmob daemon: the fleet
+monitors it read-only via ping, TCP 445 (SMB), TCP 25566/25567
+(Minecraft) and UDP 34197 (Factorio).
+
+## Prometheus exporters
+
+Steps `07-node-exporter.sh` and `08-pg-exporter.sh` additionally install
+the two Prometheus exporters boylerod scrapes from this host:
+
+- **node_exporter** (pinned v1.13.1, sha256-verified) - host metrics on
+  **:9100**: CPU, memory, disk capacity + I/O, network, filesystems,
+  temperatures. Part of the `node-fleet` scrape job together with every
+  other fleet node.
+- **postgres_exporter** (pinned v0.21.1, sha256-verified) - PostgreSQL
+  server stats on **:9187** (`pg_up`, connections, scans, activity, ...),
+  scraped as the `postgres` job.
+
+The postgres_exporter connects with a **dedicated stats-only role**
+`postgres_exporter` - deliberately separate from `ai-pg-monitor`: it gets
+`pg_monitor` ONLY (pg_stat_* views, configuration settings,
+pg_stat_statements) and **never** `pg_read_all_data`, so Prometheus can
+never read application tables through it. `default_transaction_read_only
+= on`, `CONNECTION LIMIT 4`, no superuser/createdb/createrole/
+replication. The audit (section 10) actively asserts the
+`pg_read_all_data` membership is absent.
+
+Its DSN (localhost `127.0.0.1:5433`, scram-sha-256) lives in
+`/etc/postgres_exporter.env` (0640 root:postgres_exporter), written once -
+re-runs never overwrite it. `pg_hba.conf` gets localhost-only rules, so
+the password never leaves this VM. Set `PG_EXPORTER_PASSWORD` in
+config.env, or leave it empty for a generated password written to
+`/root/pg-exporter-password` (0600).
+
+Both exporters listen on all interfaces and are unauthenticated - same
+exposure class as healthmob's own :8899. Verify:
+`curl -s http://127.0.0.1:9100/metrics | head` and
+`curl -s http://127.0.0.1:9187/metrics | grep '^pg_up'`.
 
 ## Deploy
 
@@ -129,6 +171,9 @@ ever enabled and the monitor must see all rows:
   `net.ipv4.ping_group_range` (see `scripts/01-user.sh`).
 - **Port 8899 in use**: bootstrap warns; `/status` will not bind and peers
   cannot poll this node. Find the holder: `sudo ss -tlnp 'sport = :8899'`.
+- **Port 9100 / 9187 in use**: bootstrap warns; the exporter will not bind
+  and boylerod's Prometheus scrapes nothing. Find the holder:
+  `sudo ss -tlnp 'sport = :9100'` (or `:9187`).
 - **No alert emails**: check `HEALTHMOB_SMTP_PASSWORD` in config.env and in
   `/etc/healthmob/config.yaml`; only the *leader* sends mail.
 - **Logs / status**: `journalctl -u healthmob.service -f`,

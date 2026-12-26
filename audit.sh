@@ -223,6 +223,149 @@ else
   [[ -f /root/pg-monitor-password ]] && warn "/root/pg-monitor-password exists - generated password still on disk; ensure monitoring hosts have it in ~/.pgpass" || true
 fi
 
+# ------------------------------------------------------ 9. node_exporter
+section "9. node_exporter (scripts/07-node-exporter.sh)"
+NE_BIN=/usr/local/bin/node_exporter
+NE_UNIT=/etc/systemd/system/node_exporter.service
+NE_PIN="v1.13.1"
+if ! getent passwd node-exporter >/dev/null; then
+  fail "user node-exporter missing - run sudo ./bootstrap.sh"
+else
+  pass "user node-exporter exists"
+fi
+if [[ ! -x "${NE_BIN}" ]]; then
+  fail "${NE_BIN} missing - run sudo ./bootstrap.sh"
+else
+  ne_ver="$("${NE_BIN}" --version 2>&1 | head -n 1)"
+  if grep -q "version ${NE_PIN#v}" <<<"${ne_ver}"; then
+    pass "binary is pinned ${NE_PIN}: ${ne_ver}"
+  else
+    warn "binary reports '${ne_ver:-?}', pin is ${NE_PIN} - re-run sudo ./bootstrap.sh"
+  fi
+fi
+if [[ -f "${NE_UNIT}" ]]; then
+  if cmp -s "${REPO_DIR}/systemd/node_exporter.service" "${NE_UNIT}"; then
+    pass "unit matches repo template"
+  else
+    warn "unit differs from repo template - re-run sudo ./bootstrap.sh"
+  fi
+  systemctl is-enabled --quiet node_exporter.service 2>/dev/null && pass "enabled" || fail "not enabled"
+  systemctl is-active --quiet node_exporter.service 2>/dev/null && pass "active" || fail "not active (journalctl -u node_exporter -n 20)"
+else
+  fail "unit missing - run sudo ./bootstrap.sh"
+fi
+if timeout 2 bash -c "exec 3<>/dev/tcp/127.0.0.1/9100" 2>/dev/null; then
+  pass "port 9100 listening"
+  if have curl; then
+    if curl -fsS -m 5 http://127.0.0.1:9100/metrics 2>/dev/null | grep -q '^node_exporter_build_info'; then
+      pass "/metrics serves node_exporter_build_info"
+    else
+      warn "port 9100 open but node_exporter_build_info not in /metrics"
+    fi
+  else
+    skip "curl not available - /metrics content check skipped"
+  fi
+else
+  fail "port 9100 not listening - is node_exporter running?"
+fi
+
+# --------------------------------------------------- 10. postgres_exporter
+section "10. postgres_exporter + stats-only role (scripts/08-pg-exporter.sh)"
+PE_BIN=/usr/local/bin/postgres_exporter
+PE_UNIT=/etc/systemd/system/postgres_exporter.service
+PE_ENV=/etc/postgres_exporter.env
+PE_PIN="v0.21.1"
+# PGSQL (runuser -u postgres -- psql) was defined in section 8; re-define if
+# this section is ever run standalone.
+if ! declare -F PGSQL >/dev/null; then
+  PGSQL() { runuser -u postgres -- psql -XAt -d postgres -c "$1" 2>/dev/null; }
+fi
+if [[ "$(id -u)" -ne 0 ]]; then
+  skip "not root - cannot run DB checks as postgres (sudo ./audit.sh)"
+elif ! PGSQL "SELECT 1" >/dev/null; then
+  fail "cannot connect to PostgreSQL as postgres - is the 18/main cluster running?"
+else
+  if [[ "$(PGSQL "SELECT count(*) FROM pg_roles WHERE rolname = 'postgres_exporter'")" == "1" ]]; then
+    pass "role postgres_exporter exists"
+    attrs="$(PGSQL "SELECT rolcanlogin, rolsuper, rolreplication, rolcreatedb, rolcreaterole FROM pg_roles WHERE rolname = 'postgres_exporter'")"
+    [[ "${attrs}" == "t|f|f|f|f" ]] && pass "attributes: login, no super/replication/createdb/createrole" \
+      || fail "role attributes wrong: ${attrs} (expected t|f|f|f|f)"
+    connlim="$(PGSQL "SELECT rolconnlimit FROM pg_roles WHERE rolname = 'postgres_exporter'")"
+    [[ "${connlim}" == "4" ]] && pass "connection limit 4" \
+      || fail "connection limit is ${connlim} (expected 4)"
+    if [[ "$(PGSQL "SELECT count(*) FROM pg_auth_members am JOIN pg_roles m ON m.oid = am.roleid JOIN pg_roles g ON g.oid = am.member WHERE g.rolname = 'postgres_exporter' AND m.rolname = 'pg_monitor'")" == "1" ]]; then
+      pass "member of pg_monitor (stats views only)"
+    else
+      fail "NOT a member of pg_monitor - exporter cannot read stats"
+    fi
+    # SECURITY assertion: this role must never see application data.
+    if [[ "$(PGSQL "SELECT count(*) FROM pg_auth_members am JOIN pg_roles m ON m.oid = am.roleid JOIN pg_roles g ON g.oid = am.member WHERE g.rolname = 'postgres_exporter' AND m.rolname = 'pg_read_all_data'")" == "0" ]]; then
+      pass "NOT a member of pg_read_all_data (no application-data access)"
+    else
+      fail "SECURITY: postgres_exporter IS a member of pg_read_all_data - revoke it"
+    fi
+    ro_ok="$(PGSQL "SELECT count(*) FROM pg_db_role_setting s JOIN pg_roles r ON r.oid = s.setrole WHERE r.rolname = 'postgres_exporter' AND array_to_string(s.setconfig, ',') LIKE '%default_transaction_read_only=on%'")"
+    [[ "${ro_ok}" == "1" ]] && pass "default_transaction_read_only = on" \
+      || fail "default_transaction_read_only not set on the role"
+    # pg_hba: localhost-only scram-sha-256 rules, nothing remote.
+    hba_all="$(PGSQL "SELECT count(*) FROM pg_hba_file_rules WHERE 'postgres_exporter' = ANY(user_name) AND error IS NULL")"
+    hba_remote="$(PGSQL "SELECT count(*) FROM pg_hba_file_rules WHERE 'postgres_exporter' = ANY(user_name) AND error IS NULL AND address IS NOT NULL AND address NOT IN ('127.0.0.1', '::1')")"
+    hba_scram="$(PGSQL "SELECT count(*) FROM pg_hba_file_rules WHERE 'postgres_exporter' = ANY(user_name) AND error IS NULL AND auth_method <> 'scram-sha-256'")"
+    [[ "${hba_all}" == "2" ]] && pass "pg_hba: exactly 2 rules for postgres_exporter" \
+      || fail "pg_hba has ${hba_all} rules for postgres_exporter (expected 2: 127.0.0.1/32 + ::1/128)"
+    [[ "${hba_remote}" == "0" ]] && pass "pg_hba: loopback only (no remote rules)" \
+      || fail "SECURITY: pg_hba has ${hba_remote} non-localhost rule(s) for postgres_exporter"
+    [[ "${hba_scram}" == "0" ]] && pass "pg_hba: all rules use scram-sha-256" \
+      || fail "pg_hba: ${hba_scram} rule(s) for postgres_exporter not using scram-sha-256"
+  else
+    fail "role postgres_exporter missing - run sudo ./bootstrap.sh"
+  fi
+fi
+if [[ -f "${PE_ENV}" ]]; then
+  pe_mode="$(stat -c '%a' "${PE_ENV}")"
+  pe_owner="$(stat -c '%U:%G' "${PE_ENV}")"
+  [[ "${pe_mode}" == "640" && "${pe_owner}" == "root:postgres_exporter" ]] \
+    && pass "DSN env file ${PE_ENV} (${pe_mode} ${pe_owner})" \
+    || fail "DSN env file wrong perms: ${pe_mode} ${pe_owner} (expected 640 root:postgres_exporter)"
+else
+  fail "${PE_ENV} missing - run sudo ./bootstrap.sh"
+fi
+if [[ ! -x "${PE_BIN}" ]]; then
+  fail "${PE_BIN} missing - run sudo ./bootstrap.sh"
+else
+  pe_ver="$("${PE_BIN}" --version 2>&1 | head -n 1)"
+  if grep -q "${PE_PIN#v}" <<<"${pe_ver}"; then
+    pass "binary is pinned ${PE_PIN}: ${pe_ver}"
+  else
+    warn "binary reports '${pe_ver:-?}', pin is ${PE_PIN} - re-run sudo ./bootstrap.sh"
+  fi
+fi
+if [[ -f "${PE_UNIT}" ]]; then
+  if cmp -s "${REPO_DIR}/systemd/postgres_exporter.service" "${PE_UNIT}"; then
+    pass "unit matches repo template"
+  else
+    warn "unit differs from repo template - re-run sudo ./bootstrap.sh"
+  fi
+  systemctl is-enabled --quiet postgres_exporter.service 2>/dev/null && pass "enabled" || fail "not enabled"
+  systemctl is-active --quiet postgres_exporter.service 2>/dev/null && pass "active" || fail "not active (journalctl -u postgres_exporter -n 20)"
+else
+  fail "unit missing - run sudo ./bootstrap.sh"
+fi
+if timeout 2 bash -c "exec 3<>/dev/tcp/127.0.0.1/9187" 2>/dev/null; then
+  pass "port 9187 listening"
+  if have curl; then
+    if curl -fsS -m 5 http://127.0.0.1:9187/metrics 2>/dev/null | grep -q '^pg_up 1$'; then
+      pass "/metrics reports pg_up 1 (exporter connected to PostgreSQL :5433)"
+    else
+      warn "port 9187 open but pg_up is not 1 - check journalctl -u postgres_exporter"
+    fi
+  else
+    skip "curl not available - /metrics content check skipped"
+  fi
+else
+  fail "port 9187 not listening - is postgres_exporter running?"
+fi
+
 printf '\n%s\n' "${B}== summary ==${N}"
 echo "  pass: ${PASS}  fail: ${FAIL}  warn: ${WARN}  skip: ${SKIP}"
 [[ "${FAIL}" -eq 0 ]] && exit 0 || exit 1
