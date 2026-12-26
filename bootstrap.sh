@@ -12,9 +12,10 @@ fi
 # shellcheck source=/dev/null
 source "${CONFIG_FILE}"
 export REPO_DIR CONFIG_FILE
-# Optional pg-monitor settings (see config.env.example); exported so the
-# step scripts see them even when config.env leaves them unset.
-export PG_MONITOR_PASSWORD PG_MONITOR_HOSTS
+# Optional pg-monitor / pg-exporter settings (see config.env.example);
+# exported so the step scripts see them even when config.env leaves them
+# unset.
+export PG_MONITOR_PASSWORD PG_MONITOR_HOSTS PG_EXPORTER_PASSWORD
 
 if [[ "${EUID}" -ne 0 ]]; then
   echo "ERROR: Run with sudo: sudo ./bootstrap.sh"
@@ -34,5 +35,7 @@ run_step "03-venv.sh"
 run_step "04-config.sh"
 run_step "05-service.sh"
 run_step "06-pg-monitor.sh"
+run_step "07-node-exporter.sh"
+run_step "08-pg-exporter.sh"
 
 echo "postgres01 healthmob bootstrap complete. Verify with: sudo ./audit.sh"

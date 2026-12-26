@@ -1,0 +1,24 @@
+[Unit]
+Description=Prometheus node_exporter - host metrics for boylerod's Prometheus
+Documentation=https://github.com/prometheus/node_exporter
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=node-exporter
+Group=node-exporter
+Type=simple
+ExecStart=/usr/local/bin/node_exporter --web.listen-address=0.0.0.0:9100
+Restart=always
+RestartSec=5
+
+# The exporter only reads /proc and /sys. ProtectHome=read-only (not =true)
+# so the filesystem collector can still stat /home when it is a separate
+# mount; directory permissions keep the contents private either way.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=read-only
+
+[Install]
+WantedBy=multi-user.target
