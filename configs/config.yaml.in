@@ -84,6 +84,7 @@ hosts:
         port: 5433
         name: "PostgreSQL"
       - type: "cpu"
+        failures_before_alert: 2
         threshold_pct: 90
       - type: "memory"
         threshold_pct: 90
@@ -105,6 +106,7 @@ hosts:
         port: 8899
         name: "healthmob status"
       - type: "cpu"
+        failures_before_alert: 2
         threshold_pct: 90
       - type: "memory"
         threshold_pct: 90
@@ -131,6 +133,7 @@ hosts:
         port: 8899
         name: "healthmob status"
       - type: "cpu"
+        failures_before_alert: 2
         threshold_pct: 90
       - type: "memory"
         threshold_pct: 90
@@ -157,6 +160,7 @@ hosts:
       # DDNS: the cron script on this host (every 5 min) points these
       # Cloudflare records at the current public IP; every node verifies
       - type: "ddns"
+        failures_before_alert: 2
         hostnames:
           - "minecraft.boylertron.com"
           - "factorio.boylertron.com"
@@ -176,6 +180,7 @@ hosts:
         port: 8899
         name: "healthmob status"
       - type: "cpu"
+        failures_before_alert: 2
         threshold_pct: 90
       - type: "memory"
         threshold_pct: 90
@@ -197,6 +202,7 @@ hosts:
         port: 8899
         name: "healthmob status"
       - type: "cpu"
+        failures_before_alert: 2
         threshold_pct: 90
       - type: "memory"
         threshold_pct: 90
@@ -218,6 +224,7 @@ hosts:
         port: 8899
         name: "healthmob status"
       - type: "cpu"
+        failures_before_alert: 2
         threshold_pct: 90
       - type: "memory"
         threshold_pct: 90
@@ -239,6 +246,7 @@ hosts:
         port: 8899
         name: "healthmob status"
       - type: "cpu"
+        failures_before_alert: 2
         threshold_pct: 90
       - type: "memory"
         threshold_pct: 90
