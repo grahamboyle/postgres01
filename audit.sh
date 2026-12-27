@@ -257,7 +257,13 @@ fi
 if timeout 2 bash -c "exec 3<>/dev/tcp/127.0.0.1/9100" 2>/dev/null; then
   pass "port 9100 listening"
   if have curl; then
-    if curl -fsS -m 5 http://127.0.0.1:9100/metrics 2>/dev/null | grep -q '^node_exporter_build_info'; then
+    # Capture the body before grepping: with `curl | grep -q`, grep exits on
+    # the first match and closes the pipe while curl is still writing - curl
+    # then dies of EPIPE (rc 23) and, under pipefail, a healthy exporter
+    # looks broken. The ~68 KB body exceeds the 64 KB pipe buffer and the
+    # match sits at ~26% of it, so this false-warned on every audit run.
+    if ne_metrics="$(curl -fsS -m 5 http://127.0.0.1:9100/metrics 2>/dev/null)" &&
+       grep -q '^node_exporter_build_info' <<<"${ne_metrics}"; then
       pass "/metrics serves node_exporter_build_info"
     else
       warn "port 9100 open but node_exporter_build_info not in /metrics"
@@ -354,7 +360,11 @@ fi
 if timeout 2 bash -c "exec 3<>/dev/tcp/127.0.0.1/9187" 2>/dev/null; then
   pass "port 9187 listening"
   if have curl; then
-    if curl -fsS -m 5 http://127.0.0.1:9187/metrics 2>/dev/null | grep -q '^pg_up 1$'; then
+    # Capture before grepping (same EPIPE-under-pipefail trap as section 9).
+    # postgres_exporter's body is ~93 KB with pg_up at ~97% of it, which is
+    # why this check happened to pass - but the piped form is fragile.
+    if pe_metrics="$(curl -fsS -m 5 http://127.0.0.1:9187/metrics 2>/dev/null)" &&
+       grep -q '^pg_up 1$' <<<"${pe_metrics}"; then
       pass "/metrics reports pg_up 1 (exporter connected to PostgreSQL :5433)"
     else
       warn "port 9187 open but pg_up is not 1 - check journalctl -u postgres_exporter"
