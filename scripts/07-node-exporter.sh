@@ -136,9 +136,14 @@ if [[ "${up}" != "1" ]]; then
   exit 1
 fi
 
-if command -v curl >/dev/null 2>&1 \
-   && ! curl -fsS -m 5 "http://127.0.0.1:${NE_PORT}/metrics" 2>/dev/null | grep -q '^node_exporter_build_info'; then
-  echo "WARNING: port ${NE_PORT} is open but node_exporter_build_info is missing from /metrics." >&2
+if command -v curl >/dev/null 2>&1; then
+  # Capture before grepping: `curl | grep -q` lets grep exit on the first
+  # match and kill curl with EPIPE (rc 23); under pipefail a healthy
+  # exporter would then look broken. Body (~68 KB) > 64 KB pipe buffer.
+  ne_metrics="$(curl -fsS -m 5 "http://127.0.0.1:${NE_PORT}/metrics" 2>/dev/null || true)"
+  if ! grep -q '^node_exporter_build_info' <<<"${ne_metrics}"; then
+    echo "WARNING: port ${NE_PORT} is open but node_exporter_build_info is missing from /metrics." >&2
+  fi
 fi
 
 echo

@@ -262,7 +262,12 @@ if [[ "${up}" != "1" ]]; then
 fi
 
 if command -v curl >/dev/null 2>&1; then
-  if curl -fsS -m 5 "http://127.0.0.1:${PE_PORT}/metrics" 2>/dev/null | grep -q '^pg_up 1$'; then
+  # Capture before grepping (EPIPE-under-pipefail trap, see audit.sh):
+  # `curl | grep -q` lets grep exit on the first match and kill curl with
+  # rc 23. Body (~93 KB) > 64 KB pipe buffer; pg_up sits near the end, so
+  # this only ever passed by luck of metric ordering.
+  if pe_metrics="$(curl -fsS -m 5 "http://127.0.0.1:${PE_PORT}/metrics" 2>/dev/null)" &&
+     grep -q '^pg_up 1$' <<<"${pe_metrics}"; then
     echo "pg_up 1 confirmed - exporter is connected to PostgreSQL on port ${PG_PORT}"
   else
     echo "WARNING: port ${PE_PORT} is open but pg_up is not 1 - check:" >&2
