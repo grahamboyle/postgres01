@@ -24,6 +24,10 @@ set -euo pipefail
 # exporter's DSN lives in /etc/postgres_exporter.env (0640 root:
 # postgres_exporter), consumed by the systemd unit via EnvironmentFile -
 # re-runs never rewrite it once it exists.
+#
+# Order matters: the service user/group (step 2) is created BEFORE the DSN
+# file (step 3) is chowned to it - on a fresh host the group does not exist
+# yet, and chown to a missing group aborts the script under set -e.
 
 REPO_DIR="${REPO_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 
@@ -101,10 +105,21 @@ GRANT pg_monitor TO "${PG_ROLE}";
 ALTER ROLE "${PG_ROLE}" SET default_transaction_read_only = on;
 SQL
 
-# ------------------------------------------------------ 2. exporter DSN file
+# ------------------------------------------------------- 2. service user
+# Created BEFORE the DSN file: that file is chowned to this user's group,
+# and on a fresh host the group does not exist yet - chown to a missing
+# group fails, and set -e would abort the whole script here.
+if ! getent passwd "${PE_USER}" >/dev/null; then
+  useradd --system --no-create-home --shell /usr/sbin/nologin "${PE_USER}"
+  echo "Created user ${PE_USER}"
+else
+  echo "User ${PE_USER} already exists"
+fi
+
+# ------------------------------------------------------ 3. exporter DSN file
 # Written once; re-runs never overwrite it (the role password cannot be
 # read back from the database - it is stored hashed).
-echo "== 2. Exporter environment (${ENV_FILE}) =="
+echo "== 3. Exporter environment (${ENV_FILE}) =="
 if [[ ! -f "${ENV_FILE}" ]]; then
   if [[ -z "${PG_EXPORTER_PASSWORD}" ]]; then
     # Password not provided and role password is stored hashed in the DB -
@@ -145,8 +160,8 @@ if [[ "${GENERATED}" == "1" ]]; then
   echo "      exporter works, or keep for password rotation reference."
 fi
 
-# ------------------------------------------------------- 3. pg_hba (local)
-echo "== 3. pg_hba.conf: localhost-only rules for ${PG_ROLE} =="
+# ------------------------------------------------------- 4. pg_hba (local)
+echo "== 4. pg_hba.conf: localhost-only rules for ${PG_ROLE} =="
 HBA_FILE="$(PSQL -At -d postgres -c "SHOW hba_file")"
 
 # Remove ANY existing host rules for this role, including non-localhost
@@ -178,8 +193,8 @@ if [[ "${BAD_LINES}" != "0" ]]; then
 fi
 echo "configuration reloaded and verified (0 bad lines)"
 
-# ---------------------------------------------------- 4. exporter binary
-echo "== 4. postgres_exporter ${PE_VERSION} =="
+# ---------------------------------------------------- 5. exporter binary
+echo "== 5. postgres_exporter ${PE_VERSION} =="
 BIN_CHANGED=0
 PE_VER="${PE_VERSION#v}"
 if [[ -x "${PE_BIN}" ]] && "${PE_BIN}" --version 2>/dev/null | grep -q "${PE_VER}"; then
@@ -197,14 +212,6 @@ else
   install -m 0755 "${tmp}/postgres_exporter-${PE_VER}.linux-${PE_ARCH}/postgres_exporter" "${PE_BIN}"
   BIN_CHANGED=1
   echo "Installed ${PE_BIN} (${PE_VERSION})"
-fi
-
-# ------------------------------------------------------- 5. service user
-if ! getent passwd "${PE_USER}" >/dev/null; then
-  useradd --system --no-create-home --shell /usr/sbin/nologin "${PE_USER}"
-  echo "Created user ${PE_USER}"
-else
-  echo "User ${PE_USER} already exists"
 fi
 
 # -------------------------------------------------------- 6. systemd unit
