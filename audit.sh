@@ -42,6 +42,11 @@ fi
 
 # ------------------------------------------------------------- 0. config.env
 section "0. config.env"
+_cmode="$(stat -c '%a' "${CONFIG_FILE}" 2>/dev/null || echo '?')"
+case "${_cmode}" in
+  600|400) pass "mode ${_cmode} (secrets file, owner-only)" ;;
+  *) fail "mode ${_cmode} - secrets are group/world readable; fix: chmod 600 ${CONFIG_FILE}" ;;
+esac
 if [[ -n "${HEALTHMOB_SMTP_PASSWORD:-}" ]]; then
   pass "HEALTHMOB_SMTP_PASSWORD is set"
 else
