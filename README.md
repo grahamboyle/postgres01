@@ -97,7 +97,7 @@ cd postgres01
 git clone https://github.com/grahamboyle/healthmob.git ~/healthmob-src   # needs your GitHub creds
 
 # 2. configure
-cp config.env.example config.env
+install -m 600 config.env.example config.env   # 600 = owner-only; it holds secrets
 ${EDITOR:-vi} config.env        # set HEALTHMOB_SMTP_PASSWORD (Resend key)
                                 # set HEALTHMOB_SRC=/home/gboyle/healthmob-src
                                 # (only needed if root has no GitHub credential)
@@ -112,7 +112,8 @@ Notes:
   skip the `~/healthmob-src` clone and `HEALTHMOB_SRC` - bootstrap clones
   directly.
 - The SMTP key is rendered only into `/etc/healthmob/config.yaml`
-  (0640 root:healthmob); `config.env` is gitignored. Never commit it.
+  (0640 root:healthmob); `config.env` is gitignored. Never commit it. Keep it
+  mode 600 - bootstrap re-locks a loose mode and audit fails on one.
 
 ## Update / config rotation
 

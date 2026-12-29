@@ -9,6 +9,22 @@ if [[ ! -f "${CONFIG_FILE}" ]]; then
   exit 1
 fi
 
+# config.env holds secrets (SMTP key, DDNS token, Pi-hole password). Git cannot
+# track modes on a gitignored file, so every bootstrap re-locks it: a file left
+# group/world readable is tightened to 600 (owner read/write only).
+_cmode="$(stat -c '%a' "${CONFIG_FILE}" 2>/dev/null || echo '?')"
+case "${_cmode}" in
+  600|400) ;;
+  *)
+    if chmod 600 "${CONFIG_FILE}" 2>/dev/null; then
+      echo "config.env: mode ${_cmode} -> 600 (secrets file, owner-only)"
+    else
+      echo "WARNING: ${CONFIG_FILE} is mode ${_cmode} and could not be re-locked" >&2
+      echo "         fix: chmod 600 ${CONFIG_FILE}" >&2
+    fi
+    ;;
+esac
+
 # shellcheck source=/dev/null
 source "${CONFIG_FILE}"
 export REPO_DIR CONFIG_FILE
