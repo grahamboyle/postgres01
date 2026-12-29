@@ -121,7 +121,7 @@ hosts:
 
   - ip: "192.168.0.201"
     name: "BOYLEWAVE"
-    description: "Raspberry Pi (armv6l), Raspbian 13 (Pi-hole)"
+    description: "Raspberry Pi (armv6l), Raspbian 13 - RETIRING: Pi-hole/DDNS role moved to the GRAHAMICRON/BOYLINOCK pair"
     location: "home"
     blackouts:
       - days: ["tuesday"]
@@ -140,7 +140,10 @@ hosts:
       - type: "space"
         path: "/"
         threshold_pct: 90
-      # Pi-hole: DNS over TCP, a real DNS query over UDP (any reply from
+      # Pi-hole (kept only while BOYLEWAVE soaks as DNS fallback before
+      # retirement - the live role is GRAHAMICRON/BOYLINOCK now; drop
+      # these checks together with the entry when the host is retired):
+      # DNS over TCP, a real DNS query over UDP (any reply from
       # pihole-FTL counts), the web admin, and the FTL daemon process
       # (local check - runs on BOYLEWAVE only)
       - type: "port"
@@ -157,18 +160,14 @@ hosts:
       - type: "process"
         process: "pihole-FTL"
         name: "Pi-hole FTL daemon"
-      # DDNS: the cron script on this host (every 5 min) points these
-      # Cloudflare records at the current public IP; every node verifies
-      - type: "ddns"
-        failures_before_alert: 2
-        hostnames:
-          - "minecraft.boylertron.com"
-          - "factorio.boylertron.com"
-        name: "Cloudflare DDNS records"
+      # The ddns check moved to the GRAHAMICRON entry below: the DDNS cron
+      # now runs on GRAHAMICRON/BOYLINOCK, and ddns is a remote check
+      # (every node verifies the records), so the carrier entry is
+      # cosmetic.
 
   - ip: "192.168.0.202"
     name: "GRAHAMICRON"
-    description: "Desktop (aarch64), Debian 13"
+    description: "Desktop (aarch64), Debian 13 (Pi-hole HA primary + DDNS)"
     location: "home"
     blackouts:
       - days: ["wednesday"]
@@ -187,6 +186,33 @@ hosts:
       - type: "space"
         path: "/"
         threshold_pct: 90
+      # Pi-hole (local checks - run on GRAHAMICRON): DNS over TCP, a real
+      # DNS query over UDP, the web admin, and the FTL daemon process.
+      # HA pair with BOYLINOCK (DNS-only cluster, no VIP); this node is
+      # the sync primary.
+      - type: "port"
+        port: 53
+        name: "Pi-hole DNS (TCP)"
+      - type: "udp"
+        port: 53
+        # DNS A-query for boylertron.com; any answer counts as up
+        payload_hex: "123401000000000000010a626f796c657274726f6e03636f6d0000010001"
+        name: "Pi-hole DNS (query)"
+      - type: "port"
+        port: 80
+        name: "Pi-hole web admin"
+      - type: "process"
+        process: "pihole-FTL"
+        name: "Pi-hole FTL daemon"
+      # DDNS (remote check - executed by every node): the cron script on
+      # GRAHAMICRON/BOYLINOCK (every 5 min) points these Cloudflare
+      # records at the current public IP; every node verifies
+      - type: "ddns"
+        failures_before_alert: 2
+        hostnames:
+          - "minecraft.boylertron.com"
+          - "factorio.boylertron.com"
+        name: "Cloudflare DDNS records"
 
   - ip: "192.168.0.203"
     name: "ALEXIMOUSPRIME"
@@ -212,7 +238,7 @@ hosts:
 
   - ip: "192.168.0.204"
     name: "BOYLINOCK"
-    description: "Desktop (aarch64), Debian 13"
+    description: "Desktop (aarch64), Debian 13 (Pi-hole HA standby + DDNS)"
     location: "home"
     blackouts:
       - days: ["monday"]
@@ -231,6 +257,25 @@ hosts:
       - type: "space"
         path: "/"
         threshold_pct: 90
+      # Pi-hole (local checks - run on BOYLINOCK): DNS over TCP, a real
+      # DNS query over UDP, the web admin, and the FTL daemon process.
+      # HA pair with GRAHAMICRON (DNS-only cluster, no VIP); this node is
+      # the standby (GRAHAMICRON is the sync primary). The ddns remote
+      # check rides the GRAHAMICRON entry.
+      - type: "port"
+        port: 53
+        name: "Pi-hole DNS (TCP)"
+      - type: "udp"
+        port: 53
+        # DNS A-query for boylertron.com; any answer counts as up
+        payload_hex: "123401000000000000010a626f796c657274726f6e03636f6d0000010001"
+        name: "Pi-hole DNS (query)"
+      - type: "port"
+        port: 80
+        name: "Pi-hole web admin"
+      - type: "process"
+        process: "pihole-FTL"
+        name: "Pi-hole FTL daemon"
 
   - ip: "192.168.0.205"
     name: "boylerod"
