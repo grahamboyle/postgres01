@@ -17,16 +17,23 @@ set -euo pipefail
 #     NetworkManager, no tailscale. The installer's
 #     /etc/netplan/00-installer-config.yaml is left untouched: netplan
 #     deep-merges every /etc/netplan/*.yaml in lexical order (later
-#     files win; sequences are replaced), so the drop-in below - whose
-#     name sorts after 00-installer-config.yaml - overrides its
-#     nameservers without any YAML surgery on the installer file.
+#     files win), so the drop-in below - whose name sorts after
+#     00-installer-config.yaml - overrides its nameservers without any
+#     YAML surgery on the installer file.
+#   * The drop-in ALSO sets dhcp4-overrides.use-dns=false. A netplan
+#     nameservers list only ADDS static DNS: DHCP-provided DNS from the
+#     router (192.168.0.1, 8.8.8.8) arrives via a separate channel and
+#     would otherwise remain in systemd-resolved's per-link list,
+#     shadowing the pair - resolved never falls through to other
+#     servers on a definitive NXDOMAIN answer. use-dns=false makes the
+#     pair the ONLY DNS for this link.
 #   * Persistence comes from the drop-in itself (netplan re-applies all
 #     files at boot); `netplan apply` only runs when resolved does not
-#     already show the pair.
+#     already show EXACTLY the pair.
 #
 # Idempotent: safe to re-run; only writes the drop-in when it drifted,
-# then verifies systemd-resolved really ended up on the pair. Exits
-# non-zero with diagnostics if it did not.
+# then verifies systemd-resolved really ended up on EXACTLY the pair.
+# Exits non-zero with diagnostics if it did not.
 #
 # Usage: sudo ./bootstrap.sh                  (runs this as step 09)
 #    or: sudo bash scripts/09-dns.sh          (standalone)
@@ -48,6 +55,8 @@ network:
     ${IFACE}:
       nameservers:
         addresses: [192.168.0.202, 192.168.0.204]
+      dhcp4-overrides:
+        use-dns: false
 EOF
 
 if [[ -f "${DROPIN}" ]] && [[ "$(cat "${DROPIN}")" == "${DESIRED}" ]]; then
@@ -55,18 +64,25 @@ if [[ -f "${DROPIN}" ]] && [[ "$(cat "${DROPIN}")" == "${DESIRED}" ]]; then
 else
   printf '%s\n' "${DESIRED}" > "${DROPIN}"
   chmod 600 "${DROPIN}"
-  echo "Wrote ${DROPIN}: ${IFACE} nameservers -> Pi-hole pair"
+  echo "Wrote ${DROPIN}: ${IFACE} nameservers -> Pi-hole pair (DHCP DNS suppressed)"
 fi
 
 RESOLVCTL="$(command -v resolvectl || echo /usr/sbin/resolvectl)"
 
 dns_ok() {
-  local out
+  local out rest servers
   out="$("${RESOLVCTL}" dns "${IFACE}" 2>/dev/null || true)"
-  if grep -q "192.168.0.202" <<<"${out}" && grep -q "192.168.0.204" <<<"${out}"; then
-    return 0
+  # Exact match: the link must use ONLY the pair. Any extra server
+  # (e.g. router DHCP DNS) shadows it, since resolved does not fall
+  # through to other servers on a definitive NXDOMAIN answer.
+  # resolvectl prints one line: "Link N (iface): srv1 srv2 ..."
+  if [[ "${out}" == *": "* ]]; then
+    rest="${out#*: }"
+  else
+    rest=""
   fi
-  return 1
+  servers="$(tr -s '[:space:]' '\n' <<<"${rest}" | sed '/^$/d' | sort | paste -sd',' -)"
+  [[ "${servers}" == "192.168.0.202,192.168.0.204" ]]
 }
 
 ok=0
@@ -88,4 +104,4 @@ if (( ! ok )); then
   "${RESOLVCTL}" status 2>&1 | head -n 20 >&2 || true
   exit 1
 fi
-echo "DNS verified: resolvectl dns ${IFACE} -> Pi-hole pair"
+echo "DNS verified: resolvectl dns ${IFACE} -> Pi-hole pair only"

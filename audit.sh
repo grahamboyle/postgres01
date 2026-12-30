@@ -389,17 +389,27 @@ if [[ -z "${_f_iface}" ]]; then
 else
   if [[ -f /etc/netplan/99-fleet-dns.yaml ]] &&
      grep -q "192.168.0.202" /etc/netplan/99-fleet-dns.yaml &&
-     grep -q "192.168.0.204" /etc/netplan/99-fleet-dns.yaml; then
-    pass "netplan drop-in 99-fleet-dns.yaml present with pair nameservers"
+     grep -q "192.168.0.204" /etc/netplan/99-fleet-dns.yaml &&
+     grep -q "use-dns: false" /etc/netplan/99-fleet-dns.yaml; then
+    pass "netplan drop-in 99-fleet-dns.yaml present (pair nameservers + DHCP DNS suppressed)"
   else
-    fail "/etc/netplan/99-fleet-dns.yaml missing or without the pair - re-run scripts/09-dns.sh"
+    fail "/etc/netplan/99-fleet-dns.yaml missing, without the pair, or missing use-dns: false - re-run scripts/09-dns.sh"
   fi
   _rc="$(command -v resolvectl || echo /usr/sbin/resolvectl)"
   _dnsout="$("${_rc}" dns "${_f_iface}" 2>/dev/null || true)"
-  if grep -q "192.168.0.202" <<<"${_dnsout}" && grep -q "192.168.0.204" <<<"${_dnsout}"; then
-    pass "resolvectl dns ${_f_iface} -> Pi-hole pair"
+  # Exact match: only the pair - an extra server (router DHCP DNS)
+  # shadows it, since resolved never falls through on a definitive
+  # NXDOMAIN answer.
+  if [[ "${_dnsout}" == *": "* ]]; then
+    _servers_rest="${_dnsout#*: }"
   else
-    fail "resolvectl dns ${_f_iface} does not show the pair: ${_dnsout:-<empty>}"
+    _servers_rest=""
+  fi
+  _servers="$(tr -s '[:space:]' '\n' <<<"${_servers_rest}" | sed '/^$/d' | sort | paste -sd',' -)"
+  if [[ "${_servers}" == "192.168.0.202,192.168.0.204" ]]; then
+    pass "resolvectl dns ${_f_iface} -> Pi-hole pair only"
+  else
+    fail "resolvectl dns ${_f_iface} is not exactly the pair (got: ${_servers:-<none>}) - re-run scripts/09-dns.sh"
   fi
 fi
 
