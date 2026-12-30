@@ -411,6 +411,56 @@ else
   else
     fail "resolvectl dns ${_f_iface} is not exactly the pair (got: ${_servers:-<none>}) - re-run scripts/09-dns.sh"
   fi
+  # netplan CONCATENATES sequences across files: if any other netplan
+  # file defines nameservers for this interface, they end up in the
+  # merged config alongside the pair and a leading server shadows it
+  # (resolved never falls through on a definitive NXDOMAIN). The
+  # drop-in must be the ONLY DNS source for the interface.
+  if ! command -v python3 >/dev/null 2>&1 || ! python3 -c 'import yaml' >/dev/null 2>&1; then
+    skip "python3+pyyaml unavailable - cannot check for foreign netplan nameservers"
+  else
+    _foreign=""
+    _unparsed=""
+    for _f in /etc/netplan/*.yaml; do
+      [[ -e "${_f}" ]] || continue
+      [[ "$(basename "${_f}")" == "99-fleet-dns.yaml" ]] && continue
+      _prc=0
+      python3 - "${_f}" "${_f_iface}" <<'PYEOF' || _prc=$?
+import sys
+
+path, iface = sys.argv[1], sys.argv[2]
+try:
+    import yaml
+    with open(path) as fh:
+        data = yaml.safe_load(fh)
+except Exception:
+    sys.exit(2)
+if data is None:
+    sys.exit(1)
+if not isinstance(data, dict):
+    sys.exit(2)
+net = data.get("network")
+if isinstance(net, dict):
+    for kind in ("ethernets", "wifis", "wlans", "bridges", "bonds", "modems"):
+        devs = net.get(kind)
+        if isinstance(devs, dict) and isinstance(devs.get(iface), dict) and \
+                "nameservers" in devs[iface]:
+            sys.exit(0)
+sys.exit(1)
+PYEOF
+      case "${_prc}" in
+        0) _foreign="${_foreign} $(basename "${_f}")" ;;
+        2) _unparsed="${_unparsed} $(basename "${_f}")" ;;
+      esac
+    done
+    if [[ -n "${_foreign}" ]]; then
+      fail "netplan file(s)${_foreign} still define nameservers for ${_f_iface} - netplan concatenates them with the pair and a leading server shadows it - re-run scripts/09-dns.sh"
+    elif [[ -n "${_unparsed}" ]]; then
+      warn "could not parse netplan file(s)${_unparsed} - verify manually that no foreign nameservers exist for ${_f_iface}"
+    else
+      pass "no other netplan file defines nameservers for ${_f_iface} (drop-in is the sole DNS source)"
+    fi
+  fi
 fi
 
 printf '\n%s\n' "${B}== summary ==${N}"
