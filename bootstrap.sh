@@ -53,5 +53,8 @@ run_step "05-service.sh"
 run_step "06-pg-monitor.sh"
 run_step "07-node-exporter.sh"
 run_step "08-pg-exporter.sh"
+# DNS is ALWAYS the last step: everything above needs working DNS, and
+# the flip itself must not be able to break the install that precedes it.
+run_step "09-dns.sh"
 
 echo "postgres01 healthmob bootstrap complete. Verify with: sudo ./audit.sh"

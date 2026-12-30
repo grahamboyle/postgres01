@@ -381,6 +381,28 @@ else
   fail "port 9187 not listening - is postgres_exporter running?"
 fi
 
+# --------------------------------------------- 11. fleet DNS (09-dns.sh)
+section "11. fleet DNS -> Pi-hole pair (scripts/09-dns.sh)"
+_f_iface="$(ip route show default 2>/dev/null | awk '{print $5; exit}')"
+if [[ -z "${_f_iface}" ]]; then
+  fail "no default route - cannot determine the interface"
+else
+  if [[ -f /etc/netplan/99-fleet-dns.yaml ]] &&
+     grep -q "192.168.0.202" /etc/netplan/99-fleet-dns.yaml &&
+     grep -q "192.168.0.204" /etc/netplan/99-fleet-dns.yaml; then
+    pass "netplan drop-in 99-fleet-dns.yaml present with pair nameservers"
+  else
+    fail "/etc/netplan/99-fleet-dns.yaml missing or without the pair - re-run scripts/09-dns.sh"
+  fi
+  _rc="$(command -v resolvectl || echo /usr/sbin/resolvectl)"
+  _dnsout="$("${_rc}" dns "${_f_iface}" 2>/dev/null || true)"
+  if grep -q "192.168.0.202" <<<"${_dnsout}" && grep -q "192.168.0.204" <<<"${_dnsout}"; then
+    pass "resolvectl dns ${_f_iface} -> Pi-hole pair"
+  else
+    fail "resolvectl dns ${_f_iface} does not show the pair: ${_dnsout:-<empty>}"
+  fi
+fi
+
 printf '\n%s\n' "${B}== summary ==${N}"
 echo "  pass: ${PASS}  fail: ${FAIL}  warn: ${WARN}  skip: ${SKIP}"
 [[ "${FAIL}" -eq 0 ]] && exit 0 || exit 1
